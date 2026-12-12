@@ -1,0 +1,155 @@
+# ChartScout SDK for Vega OS
+
+Usage counts, crash reports and remote settings for Vega OS apps (Amazon Fire TV, React Native
+for Vega), sent to [ChartScout](https://chartscout.com). No identifiers of any kind, so it is
+kids-safe by default.
+
+- **Usage**: daily, weekly and monthly active devices, new installs, days since install,
+  sessions, time in the foreground, and counts of your own named events.
+- **Crashes**: unhandled errors and promise rejections, errors you report yourself, and runs
+  that ended in the foreground without closing (native crashes, the OS killing the app).
+- **Remote settings**: switches and values you change in ChartScout without a new build.
+
+It sends one request when the app starts (which also fetches the settings), one when the app
+goes to the background if there is something new, and one when it crashes. Everything is written
+to the device first and removed only after ChartScout has received it, so nothing is lost
+offline.
+
+## Install
+
+From git for now:
+
+```sh
+npm install github:michaeloder/chartscout-sdk-vega
+```
+
+No dependencies. Written in TypeScript; types are included.
+
+## Start
+
+Get your app ID from ChartScout: the app's **Usage & crashes** page, **Set up** tab. It is not a
+secret; it ships inside the app.
+
+Call `init` once, as early as possible (before the first screen). The SDK doesn't import any
+platform package itself: you pass it storage (AsyncStorage or anything with the same
+`getItem`/`setItem`) and React Native's `AppState`.
+
+```js
+// Example: the usual React Native imports. On Vega, import AsyncStorage and AppState
+// from the packages the Vega docs name for your SDK version.
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { AppState } from 'react-native';
+import ChartScout from 'chartscout-sdk-vega';
+
+ChartScout.init({
+  appId: 'csa_k3v9q2m8x4w7r1t6p5z0',
+  storage: AsyncStorage,
+  appState: AppState,
+  appVersion: '1.4.2', // your app's version as the Appstore shows it
+});
+```
+
+`init` returns a promise that settles when the stored settings are loaded (it doesn't wait for
+the network). Await it if you read settings on the first screen.
+
+Options:
+
+| Option | |
+|---|---|
+| `appId` | Required. `csa_` and 20 letters and digits. |
+| `storage` | Required. AsyncStorage, or any object with `getItem(key)` and `setItem(key, value)`. |
+| `appState` | Required. React Native's `AppState`. |
+| `appVersion` | Required. At most 32 characters. |
+| `platform` | Default `"vega"`. |
+| `os` | The OS version, if you want it in ChartScout. |
+| `model` | The device model, if you want it in ChartScout. Never sent while the app is kids-safe. |
+| `baseUrl` | Default `https://chartscout.com` (for testing against another server). |
+| `debug` | `true` logs what the SDK does to the console. |
+| `fetch` | Another `fetch` (for tests). |
+
+Every call is also a named export: `import { init, track } from 'chartscout-sdk-vega'`.
+
+## Events
+
+```js
+ChartScout.track('level_complete');
+```
+
+Names are 1 to 40 of `A-Z a-z 0-9 _ . : -`. Each day keeps counts for up to 50 names; more
+than that are counted under `other`. Don't put personal data in event names.
+
+## Remote settings
+
+```js
+const showTheme = ChartScout.getBool('show_holiday_theme', false);
+const maxHints = ChartScout.getNumber('max_hints', 3);
+const welcome = ChartScout.getString('welcome_text', 'Welcome!');
+const layout = ChartScout.getJson('home_layout'); // raw JSON text, or null
+
+const stop = ChartScout.onSettingsChanged(() => {
+  // new settings arrived and differ from the stored ones
+});
+```
+
+A getter gives the fallback when there is no setting with that key, or its value is another
+type. Settings are stored on the device, so the last ones are there at once on the next start,
+offline too. They are for values and switches of features already in your app, never new code.
+
+## Errors
+
+Unhandled errors (`ErrorUtils`) and, in release builds on Hermes, unhandled promise rejections are
+caught for you; the handler that was there before keeps working. To send an error you handled:
+
+```js
+try {
+  await buyItem();
+} catch (e) {
+  ChartScout.reportError(e); // or reportError('Purchase failed'), or reportError(e, true) if the app can't go on
+}
+```
+
+`ChartScout.flush()` sends what is waiting now; you rarely need it.
+
+Limits worth knowing:
+
+- Storage is asynchronous. On a fatal error the SDK writes the crash first and holds the app's
+  own handler (which usually closes the app) for up to one second while it does. The crash is
+  usually sent on the next start.
+- Native crashes, the OS killing the app and force-quits have no stack. If the app was in the
+  foreground, they are reported on the next start as an `exit`, dated when the SDK last saw the
+  app (it checks once a minute).
+- In development builds React Native keeps its own tracker for unhandled promise rejections, so
+  the SDK leaves them alone there.
+- Time while the device sleeps with the app open is not counted as foreground time.
+- An install counts as new the first time it runs with the SDK, so after an update that adds the
+  SDK, existing users count as new once.
+
+The same error (type and stack) within 10 seconds is counted once. At most 20 crashes and 31
+days of usage wait on the device; the oldest go first.
+
+## What it collects
+
+Per device and day: whether it was active that day, week and month, whether it is a new install,
+days since install, sessions, seconds in the foreground and your event counts. Per crash: the
+time, app version, error type, message, stack and, unless the app is kids-safe, the last 20
+event names before it. With each request: the app version, the platform (`vega`) and the OS
+version and device model if you pass them.
+
+It does **not** collect or send any device ID, advertising ID, install ID or user ID, and
+ChartScout doesn't keep IP addresses. Counts are kept on the device and only the counts are
+sent.
+
+**Kids-safe apps send less.** Mark an app kids-safe on its page in ChartScout and the SDK sends no
+device model and no event trail, and ChartScout keeps no country for it. The SDK learns this
+from ChartScout's answers; until it has heard, it acts as kids-safe.
+
+## Amazon Appstore privacy
+
+The SDK collects no personal information and no identifiers, and asks the user for nothing. In
+your privacy policy, say that the app sends anonymous usage counts and crash reports to
+ChartScout. For apps for children, keep the app marked kids-safe in ChartScout, and don't put
+personal data in event names or error messages.
+
+## License
+
+MIT. Copyright (c) 2026 Eggroll Games, LLC.
