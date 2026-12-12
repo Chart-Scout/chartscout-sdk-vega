@@ -1,4 +1,4 @@
-import type { InitOptions } from './types.js';
+import type { InitOptions, Promo } from './types.js';
 export declare const STATE_KEY = "@chartscout/state";
 export declare const SETTINGS_KEY = "@chartscout/settings";
 /** One running SDK. The app uses the calls in index.ts, which hold one of these. */
@@ -11,6 +11,9 @@ export declare class ChartScoutClient {
     private readonly platform;
     private readonly os;
     private readonly model;
+    /** Where this build is sold: sent on every request, for the store's cross-promotion. */
+    private readonly store;
+    private readonly pixelRatio;
     private readonly url;
     private readonly debug;
     private readonly storage;
@@ -18,7 +21,9 @@ export declare class ChartScoutClient {
     /** A development build: every request says `"dev": true`. */
     private readonly dev;
     private readonly now;
+    private readonly random;
     private readonly settingsChanged;
+    private readonly promosChanged;
     private state;
     private settings;
     private loaded;
@@ -48,13 +53,24 @@ export declare class ChartScoutClient {
     private subscription;
     /** Without AppState every run would look like it ended in the foreground: no exit mark then. */
     private watchesAppState;
-    constructor(options: InitOptions, onSettingsChanged?: () => void);
+    constructor(options: InitOptions, onSettingsChanged?: () => void, onPromosChanged?: () => void);
     track(name: string): void;
     /** A handled error, sent as kind `error`. `callSite` is the stack to use when the error has none. */
     reportError(error: unknown, fatal?: boolean, callSite?: string): void;
     /** The stored value of a remote setting, or undefined when there is none. */
     value(key: string): unknown;
     has(key: string): boolean;
+    /** The app's promos for its store, from the last answer (copies). */
+    promos(): Promo[];
+    /** One promo at random by weight (a copy), or null when there is none to pick. */
+    pickPromo(): Promo | null;
+    /** A promo's image address for `scale` (default: PixelRatio's, else 2): the nearest there is. */
+    promoImageUrl(promo: unknown, scale?: number): string | null;
+    /** One of the app's links for its store, or null. */
+    link(name: string): string | null;
+    /** Counts a promo put on screen (`shown`) or its link opened (`taps`), in today's entry. */
+    countPromo(id: string, what: 'shown' | 'taps'): void;
+    private scale;
     /** Sends what is waiting now. Settles when done; never rejects. */
     flush(): Promise<void>;
     /** @internal Settles when no send or storage write is under way. */

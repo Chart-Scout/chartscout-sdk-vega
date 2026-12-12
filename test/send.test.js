@@ -11,9 +11,9 @@ test('the request: address, method, headers and body shape', async () => {
   assert.equal(call.init.method, 'POST');
   assert.deepEqual(call.init.headers, { 'Content-Type': 'application/json' });
   const body = call.body;
-  assert.deepEqual(Object.keys(body), ['appId', 'sdk', 'app', 'device', 'usage']);
+  assert.deepEqual(Object.keys(body), ['appId', 'sdk', 'app', 'device', 'store', 'usage']);
   assert.equal(body.appId, APP_ID);
-  assert.equal(body.sdk, 'vega/1.0.0');
+  assert.equal(body.sdk, 'vega/1.1.0');
   assert.deepEqual(body.app, { version: '2.3.4' });
   assert.deepEqual(body.device, { platform: 'vega', os: '1.1' }, 'no model until ChartScout says the app is not kids-safe');
   d.stop();

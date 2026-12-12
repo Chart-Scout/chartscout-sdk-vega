@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.1.0 (2026-12-12)
+
+Cross-promotion, as added to ChartScout SDK protocol version 1 on 2026-12-12.
+
+- `store` option (default `amazon`), sent on every request: ChartScout answers with that store's
+  promos and links.
+- `getPromos`, `pickPromo`, `promoImageUrl`, `promoShown`, `promoTapped`, `getLink`,
+  `onPromosChanged`.
+- Promos, links and `promoRev` are kept on the device with the settings, so they are there at
+  once on the next start, offline too. The listener hears when `promoRev` changes.
+- Shown and tapped counts go in the day's usage entry under `promos` (at most 20 promos per entry).
+- `pixelRatio` option (React Native's `PixelRatio`) for `promoImageUrl`'s default scale (else 2),
+  and a `random` option for tests.
+- The SDK never opens a link: apps for children run their own parental gate, then open the
+  promo's `url` and call `promoTapped`.
+
 ## 1.0.0 (2026-12-11)
 
 First version, for ChartScout SDK protocol version 1 (`POST /sdk/v1/send`).

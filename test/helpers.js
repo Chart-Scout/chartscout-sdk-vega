@@ -82,6 +82,7 @@ export function device({ t = T0, answer, options = {} } = {}) {
     appState: null,
     client: null,
     settingsChanges: 0,
+    promosChanges: 0,
     get now() {
       return now;
     },
@@ -108,6 +109,7 @@ export function device({ t = T0, answer, options = {} } = {}) {
           ...extra,
         },
         () => d.settingsChanges++,
+        () => d.promosChanges++,
       );
       await d.client.ready;
       await d.client.idle();

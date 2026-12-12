@@ -1,19 +1,21 @@
 # ChartScout SDK for Vega OS
 
-Usage counts, crash reports and remote settings for Vega OS apps (Amazon Fire TV, React Native
-for Vega), sent to [ChartScout](https://chartscout.com). No identifiers of any kind, so it is
-kids-safe by default.
+Usage counts, crash reports, remote settings and cross-promotion for Vega OS apps (Amazon Fire
+TV, React Native for Vega), with [ChartScout](https://chartscout.com). No identifiers of any
+kind, so it is kids-safe by default.
 
 - **Usage**: daily, weekly and monthly active devices, new installs, days since install,
   sessions, time in the foreground, and counts of your own named events.
 - **Crashes**: unhandled errors and promise rejections, errors you report yourself, and runs
   that ended in the foreground without closing (native crashes, the OS killing the app).
 - **Remote settings**: switches and values you change in ChartScout without a new build.
+- **Cross-promotion**: promos for your other apps, set up in ChartScout, with how often each was
+  shown and tapped.
 
-It sends one request when the app starts (which also fetches the settings), one when the app
-goes to the background if there is something new, and one when it crashes. Everything is written
-to the device first and removed only after ChartScout has received it, so nothing is lost
-offline.
+It sends one request when the app starts (which also fetches the settings and promos), one when
+the app goes to the background if there is something new, and one when it crashes. Everything is
+written to the device first and removed only after ChartScout has received it, so nothing is
+lost offline.
 
 ## Install
 
@@ -49,8 +51,8 @@ ChartScout.init({
 });
 ```
 
-`init` returns a promise that settles when the stored settings are loaded (it doesn't wait for
-the network). Await it if you read settings on the first screen.
+`init` returns a promise that settles when the stored settings and promos are loaded (it doesn't
+wait for the network). Await it if you read settings or promos on the first screen.
 
 Options:
 
@@ -63,6 +65,8 @@ Options:
 | `platform` | Default `"vega"`. |
 | `os` | The OS version, if you want it in ChartScout. |
 | `model` | The device model, if you want it in ChartScout. Never sent while the app is kids-safe. |
+| `store` | Where this build is sold, for its cross-promotion: `amazon` (the default), `appstore`, `googleplay`, `samsung`, `meta`, `steam` or `other`. |
+| `pixelRatio` | React Native's `PixelRatio`, for the default scale of promo images (else 2). |
 | `dev` | `true` for a development build: ChartScout answers as usual (settings, kids-safe) but keeps none of its usage or crashes, so testing doesn't count as use. Default: React Native's `__DEV__`, so debug builds are dev and release builds are not. |
 | `baseUrl` | Default `https://chartscout.com` (for testing against another server). |
 | `debug` | `true` logs what the SDK does to the console. |
@@ -95,6 +99,53 @@ const stop = ChartScout.onSettingsChanged(() => {
 A getter gives the fallback when there is no setting with that key, or its value is another
 type. Settings are stored on the device, so the last ones are there at once on the next start,
 offline too. They are for values and switches of features already in your app, never new code.
+
+## Cross-promotion
+
+Show your other apps (or a website, a shop) in your app. Set up the promos in ChartScout: the
+app's **Usage & crashes** page, **Cross-promo** tab. They come with the answer to the start
+request, for the build's `store`, and are kept on the device like the settings.
+
+```jsx
+// Example: on Vega, import these from the packages the Vega docs name for your SDK version.
+import { useEffect, useState } from 'react';
+import { Image, Linking, Pressable } from 'react-native';
+import ChartScout from 'chartscout-sdk-vega';
+
+function MoreApps({ parentalGate }) {
+  const [promo, setPromo] = useState(() => ChartScout.pickPromo());
+  useEffect(() => ChartScout.onPromosChanged(() => setPromo(ChartScout.pickPromo())), []);
+  useEffect(() => {
+    if (promo) ChartScout.promoShown(promo.id);
+  }, [promo]);
+  if (!promo) return null;
+
+  const open = async () => {
+    if (!(await parentalGate())) return; // your own gate
+    await Linking.openURL(promo.url);
+    ChartScout.promoTapped(promo.id);
+  };
+  return (
+    <Pressable onPress={open}>
+      <Image source={{ uri: ChartScout.promoImageUrl(promo) }} style={{ width: promo.width, height: promo.height }} />
+    </Pressable>
+  );
+}
+```
+
+- `pickPromo()` picks one at random by weight (null when there are none); `getPromos()` gives
+  them all: `id`, `url`, `weight`, `width` and `height` in points, `images` by scale.
+- `promoImageUrl(promo, scale)` gives the image for a scale (1, 2 or 4), or the nearest there is.
+  Without a scale it uses `PixelRatio` if you passed `pixelRatio: PixelRatio` to `init`, else 2.
+  An image never changes under the same address, so `Image`'s cache can keep it.
+- Call `promoShown(id)` each time a promo appears, and `promoTapped(id)` when its link is
+  actually opened. Each day keeps counts for up to 20 promos.
+- `getLink('rateThisAppURL')` gives one of the store's links from the Cross-promo tab, or null.
+- `onPromosChanged(listener)` hears when new promos or links arrive; it returns a function that
+  stops it.
+
+The SDK never opens a link itself. Apps for children must show a parental gate before any link
+out of the app: run yours, then open `promo.url` and call `promoTapped`.
 
 ## Errors
 
@@ -131,10 +182,10 @@ days of usage wait on the device; the oldest go first.
 ## What it collects
 
 Per device and day: whether it was active that day, week and month, whether it is a new install,
-days since install, sessions, seconds in the foreground and your event counts. Per crash: the
-time, app version, error type, message, stack and, unless the app is kids-safe, the last 20
-event names before it. With each request: the app version, the platform (`vega`) and the OS
-version and device model if you pass them.
+days since install, sessions, seconds in the foreground, your event counts and how often each
+promo was shown and tapped. Per crash: the time, app version, error type, message, stack and,
+unless the app is kids-safe, the last 20 event names before it. With each request: the app
+version, the platform (`vega`), the store, and the OS version and device model if you pass them.
 
 It does **not** collect or send any device ID, advertising ID, install ID or user ID, and
 ChartScout doesn't keep IP addresses. Counts are kept on the device and only the counts are

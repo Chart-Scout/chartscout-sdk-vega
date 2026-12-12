@@ -16,6 +16,9 @@ test('settings from the answer replace the stored ones, and a change is told onc
   assert.deepEqual(JSON.parse(d.storage.data.get(SETTINGS_KEY)), {
     rev: 12,
     values: { show_holiday_theme: true, max_hints: 3, welcome_text: 'Happy holidays!', theme: { a: 1, b: [2] } },
+    promoRev: null,
+    promos: [],
+    links: {},
   });
 
   // The same settings, keys in another order: no change.

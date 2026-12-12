@@ -1,27 +1,40 @@
 /*
- * ChartScout SDK for Vega OS apps: usage counts, crash reports and remote settings, with no
- * identifiers. Every call here catches its own errors: nothing the SDK does can break the app.
+ * ChartScout SDK for Vega OS apps: usage counts, crash reports, remote settings and
+ * cross-promotion, with no identifiers. Every call here catches its own errors: nothing the SDK
+ * does can break the app.
  */
 import { ChartScoutClient } from './client.js';
+import { DEFAULT_SCALE, imageUrlFor, isScale } from './promos.js';
 import { cleanStack, globalScope } from './util.js';
 import { SDK_VERSION } from './version.js';
 export { SDK_VERSION };
 let client = null;
-const listeners = [];
-function notifySettingsChanged() {
+const settingsListeners = [];
+const promosListeners = [];
+function notify(listeners, what) {
     for (const listener of listeners.slice()) {
         try {
             listener();
         }
         catch (e) {
             if (client)
-                client.log('a settings listener threw', e);
+                client.log(`a ${what} listener threw`, e);
         }
     }
 }
+function subscribe(listeners, listener) {
+    if (typeof listener !== 'function')
+        return () => undefined;
+    listeners.push(listener);
+    return () => {
+        const at = listeners.indexOf(listener);
+        if (at >= 0)
+            listeners.splice(at, 1);
+    };
+}
 /**
  * Starts the SDK. Call it once, as early as possible. The promise settles when the stored
- * settings are loaded (it doesn't wait for the network) and never rejects.
+ * settings and promos are loaded (it doesn't wait for the network) and never rejects.
  */
 export function init(options) {
     try {
@@ -29,7 +42,7 @@ export function init(options) {
             client.warn('init was called again; the first call counts.');
             return client.ready;
         }
-        client = new ChartScoutClient(options, notifySettingsChanged);
+        client = new ChartScoutClient(options, () => notify(settingsListeners, 'settings'), () => notify(promosListeners, 'promos'));
         return client.ready;
     }
     catch (e) {
@@ -123,14 +136,87 @@ export function getJson(key) {
  */
 export function onSettingsChanged(listener) {
     try {
-        if (typeof listener !== 'function')
-            return () => undefined;
-        listeners.push(listener);
-        return () => {
-            const at = listeners.indexOf(listener);
-            if (at >= 0)
-                listeners.splice(at, 1);
-        };
+        return subscribe(settingsListeners, listener);
+    }
+    catch {
+        return () => undefined;
+    }
+}
+/**
+ * The app's promos for its store (maybe none), from ChartScout's last answer, kept on the
+ * device. Copies: changing them changes nothing in the SDK.
+ */
+export function getPromos() {
+    try {
+        return client ? client.promos() : [];
+    }
+    catch {
+        return [];
+    }
+}
+/** One promo picked at random by weight (0 or less: never), or null when there are none. */
+export function pickPromo() {
+    try {
+        return client ? client.pickPromo() : null;
+    }
+    catch {
+        return null;
+    }
+}
+/**
+ * A promo's image address for a scale: that scale's if there is one, else the next larger,
+ * else the largest there is. `scale` defaults to PixelRatio's (when given to `init`), else 2.
+ * React Native's Image caches it by address; an image never changes under the same address.
+ */
+export function promoImageUrl(promo, scale) {
+    try {
+        if (client)
+            return client.promoImageUrl(promo, scale);
+        return imageUrlFor(promo, isScale(scale) ? scale : DEFAULT_SCALE);
+    }
+    catch {
+        return null;
+    }
+}
+/** Counts that a promo was put on screen (once each time it appears). */
+export function promoShown(id) {
+    try {
+        if (client)
+            client.countPromo(id, 'shown');
+    }
+    catch {
+        // never break the app
+    }
+}
+/**
+ * Counts that a promo's link was opened. The SDK never opens it: in a kids app, run your
+ * parental gate first, then open `promo.url` and call this.
+ */
+export function promoTapped(id) {
+    try {
+        if (client)
+            client.countPromo(id, 'taps');
+    }
+    catch {
+        // never break the app
+    }
+}
+/** One of the app's links for its store (`rateThisAppURL`, `moreURL`...), or null. */
+export function getLink(name) {
+    try {
+        return client ? client.link(name) : null;
+    }
+    catch {
+        return null;
+    }
+}
+/**
+ * Calls `listener` when new promos or links arrive (ChartScout's `promoRev` changed). Returns
+ * a function that stops it.
+ */
+export function onPromosChanged(listener) {
+    try {
+        return subscribe(promosListeners, listener);
     }
     catch {
         return () => undefined;
@@ -155,6 +241,13 @@ const ChartScout = {
     getString,
     getJson,
     onSettingsChanged,
+    getPromos,
+    pickPromo,
+    promoImageUrl,
+    promoShown,
+    promoTapped,
+    getLink,
+    onPromosChanged,
     flush,
     SDK_VERSION,
 };

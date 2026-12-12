@@ -1,14 +1,32 @@
 /*
- * The SDK's core: counts, crash queue, remote settings and sending, as docs/sdk-protocol.md in
- * ChartScout describes (protocol version 1). index.ts wraps one of these in the public calls.
+ * The SDK's core: counts, crash queue, remote settings, cross-promotion and sending, as
+ * docs/sdk-protocol.md in ChartScout describes (protocol version 1). index.ts wraps one of these
+ * in the public calls.
  */
 
 import { installHooks } from './hooks.js';
+import {
+  DEFAULT_SCALE,
+  addPromoCount,
+  copyPromo,
+  imageUrlFor,
+  isPromoId,
+  isScale,
+  pickByWeight,
+  readLinks,
+  readPromoCounts,
+  readPromoRev,
+  readPromos,
+  type PromoCounts,
+} from './promos.js';
 import type {
   AppStateAdapter,
   FetchLike,
   InitOptions,
+  PixelRatioAdapter,
+  Promo,
   StorageAdapter,
+  Store,
 } from './types.js';
 import {
   clip,
@@ -70,6 +88,15 @@ const MAX_SEND_ROUNDS = 8;
 const APP_ID = /^csa_[a-z0-9]{20}$/;
 const EVENT_NAME = /^[A-Za-z0-9_.:-]{1,40}$/;
 const PLATFORMS = ['ios', 'android', 'quest', 'vega', 'windows', 'mac', 'linux', 'webgl', 'other'];
+const STORES = ['appstore', 'googleplay', 'amazon', 'samsung', 'meta', 'steam', 'other'];
+/** Where a build is sold when the app doesn't say: by platform, else `other`. */
+const STORE_BY_PLATFORM: Record<string, Store> = {
+  vega: 'amazon',
+  ios: 'appstore',
+  mac: 'appstore',
+  android: 'googleplay',
+  quest: 'meta',
+};
 
 type Flag = 0 | 1;
 type CrashKind = 'exception' | 'exit' | 'error';
@@ -85,6 +112,8 @@ interface UsageEntry {
   sessions: number;
   seconds: number;
   events?: Record<string, number>;
+  /** Cross-promotion: promo id to how often it was shown and tapped. */
+  promos?: PromoCounts;
 }
 
 interface Crash {
@@ -126,9 +155,17 @@ interface State {
   failAt: number | null;
 }
 
+/** The remote settings and the cross-promotion, from ChartScout's last answers (one storage key). */
 interface StoredSettings {
   rev: number | null;
   values: Record<string, unknown>;
+  promoRev: string | null;
+  promos: Promo[];
+  links: Record<string, string>;
+}
+
+function emptySettings(): StoredSettings {
+  return { rev: null, values: {}, promoRev: null, promos: [], links: {} };
 }
 
 type Outcome = 'sent' | 'dropped' | 'smaller' | 'failed' | 'stop';
@@ -189,6 +226,10 @@ function mergeUsage(a: UsageEntry, b: UsageEntry): void {
     if (!a.events) a.events = {};
     for (const name of Object.keys(b.events)) addEvent(a.events, name, b.events[name]);
   }
+  if (b.promos) {
+    if (!a.promos) a.promos = {};
+    for (const id of Object.keys(b.promos)) addPromoCount(a.promos, id, b.promos[id].shown, b.promos[id].taps);
+  }
 }
 
 /** One entry per day and version, oldest day first, at most 31 days (the oldest go). */
@@ -238,6 +279,8 @@ function readUsage(v: unknown): UsageEntry | null {
     }
     if (Object.keys(events).length > 0) entry.events = events;
   }
+  const promos = readPromoCounts(v.promos);
+  if (promos) entry.promos = promos;
   return entry;
 }
 
@@ -296,17 +339,23 @@ function readState(raw: string | null): State {
 }
 
 function readSettings(raw: string | null): StoredSettings {
-  if (raw) {
-    try {
-      const o: unknown = JSON.parse(raw);
-      if (isPlainObject(o) && isPlainObject(o.values)) {
-        return { rev: typeof o.rev === 'number' ? o.rev : null, values: o.values };
-      }
-    } catch {
-      // start without stored settings
-    }
+  const settings = emptySettings();
+  if (!raw) return settings;
+  let o: unknown;
+  try {
+    o = JSON.parse(raw);
+  } catch {
+    return settings; // start without stored settings
   }
-  return { rev: null, values: {} };
+  if (!isPlainObject(o)) return settings;
+  if (isPlainObject(o.values)) {
+    settings.rev = typeof o.rev === 'number' ? o.rev : null;
+    settings.values = o.values;
+  }
+  settings.promoRev = readPromoRev(o.promoRev);
+  settings.promos = readPromos(o.promos);
+  settings.links = readLinks(o.links);
+  return settings;
 }
 
 function isForegroundState(state: unknown): boolean {
@@ -340,6 +389,9 @@ export class ChartScoutClient {
   private readonly platform: string;
   private readonly os: string | undefined;
   private readonly model: string | undefined;
+  /** Where this build is sold: sent on every request, for the store's cross-promotion. */
+  private readonly store: Store;
+  private readonly pixelRatio: PixelRatioAdapter | undefined;
   private readonly url: string;
   private readonly debug: boolean;
   private readonly storage: StorageAdapter;
@@ -347,10 +399,12 @@ export class ChartScoutClient {
   /** A development build: every request says `"dev": true`. */
   private readonly dev: boolean;
   private readonly now: () => number;
+  private readonly random: () => number;
   private readonly settingsChanged: () => void;
+  private readonly promosChanged: () => void;
 
   private state: State = emptyState();
-  private settings: StoredSettings = { rev: null, values: {} };
+  private settings: StoredSettings = emptySettings();
   private loaded = false;
   private stopped = false;
   /** Storage could not be read: run without writing, so what is stored isn't overwritten. */
@@ -382,11 +436,13 @@ export class ChartScoutClient {
   /** Without AppState every run would look like it ended in the foreground: no exit mark then. */
   private watchesAppState = false;
 
-  constructor(options: InitOptions, onSettingsChanged?: () => void) {
+  constructor(options: InitOptions, onSettingsChanged?: () => void, onPromosChanged?: () => void) {
     const o: Partial<InitOptions> = isPlainObject(options) ? options : {};
     this.debug = o.debug === true;
     this.now = typeof o.now === 'function' ? o.now : () => Date.now();
+    this.random = typeof o.random === 'function' ? o.random : () => Math.random();
     this.settingsChanged = typeof onSettingsChanged === 'function' ? onSettingsChanged : () => undefined;
+    this.promosChanged = typeof onPromosChanged === 'function' ? onPromosChanged : () => undefined;
 
     this.appId = typeof o.appId === 'string' ? o.appId.trim() : '';
     this.appIdOk = APP_ID.test(this.appId);
@@ -406,6 +462,13 @@ export class ChartScoutClient {
     this.platform = PLATFORMS.indexOf(platform) >= 0 ? platform : 'other';
     this.os = cleanText(o.os, 32);
     this.model = cleanText(o.model, 64);
+    const defaultStore = STORE_BY_PLATFORM[this.platform] || 'other';
+    if (o.store !== undefined && STORES.indexOf(o.store as string) < 0) {
+      this.log(`store ${JSON.stringify(o.store)} is not one ChartScout knows; sending "${defaultStore}"`);
+    }
+    this.store = STORES.indexOf(o.store as string) >= 0 ? (o.store as Store) : defaultStore;
+    const ratio = o.pixelRatio;
+    this.pixelRatio = ratio && typeof ratio.get === 'function' ? ratio : undefined;
     this.dev = typeof o.dev === 'boolean' ? o.dev : isDevBuild();
     if (this.dev) this.log('development build: ChartScout keeps none of its usage or crashes');
 
@@ -498,6 +561,55 @@ export class ChartScoutClient {
 
   has(key: string): boolean {
     return typeof key === 'string' && hasOwn(this.settings.values, key);
+  }
+
+  /** The app's promos for its store, from the last answer (copies). */
+  promos(): Promo[] {
+    return this.settings.promos.map(copyPromo);
+  }
+
+  /** One promo at random by weight (a copy), or null when there is none to pick. */
+  pickPromo(): Promo | null {
+    const promo = pickByWeight(this.settings.promos, this.random);
+    return promo ? copyPromo(promo) : null;
+  }
+
+  /** A promo's image address for `scale` (default: PixelRatio's, else 2): the nearest there is. */
+  promoImageUrl(promo: unknown, scale?: number): string | null {
+    return imageUrlFor(promo, isScale(scale) ? scale : this.scale());
+  }
+
+  /** One of the app's links for its store, or null. */
+  link(name: string): string | null {
+    const links = this.settings.links;
+    return typeof name === 'string' && hasOwn(links, name) ? links[name] : null;
+  }
+
+  /** Counts a promo put on screen (`shown`) or its link opened (`taps`), in today's entry. */
+  countPromo(id: string, what: 'shown' | 'taps'): void {
+    if (!isPromoId(id)) {
+      this.log(`promo id ${JSON.stringify(id)} ignored: an id is 1 to 100 characters`);
+      return;
+    }
+    const t = this.now();
+    this.whenLoaded(() => {
+      const entry = this.entry(t);
+      if (!entry.promos) entry.promos = {};
+      if (!addPromoCount(entry.promos, id, what === 'shown' ? 1 : 0, what === 'taps' ? 1 : 0)) {
+        this.log(`promo "${id}" not counted: 20 promo ids already counted today`);
+      }
+      // In the foreground the tick saves; in the background nothing else would.
+      if (!this.foreground) this.save();
+    });
+  }
+
+  private scale(): number {
+    try {
+      const ratio = this.pixelRatio ? this.pixelRatio.get() : undefined;
+      return isScale(ratio) ? ratio : DEFAULT_SCALE;
+    } catch {
+      return DEFAULT_SCALE;
+    }
   }
 
   /** Sends what is waiting now. Settles when done; never rejects. */
@@ -907,6 +1019,8 @@ export class ChartScoutClient {
       sdk: 'vega/' + SDK_VERSION,
       app: { version: this.version },
       device,
+      // Asks for the cross-promotion of the store this build is sold in.
+      store: this.store,
     };
     // ChartScout answers a development build as usual but keeps none of its usage or crashes.
     if (this.dev) request.dev = true;
@@ -924,6 +1038,7 @@ export class ChartScoutClient {
         out.sessions = e.sessions;
         out.seconds = e.seconds;
         if (e.events && Object.keys(e.events).length > 0) out.events = e.events;
+        if (e.promos && Object.keys(e.promos).length > 0) out.promos = e.promos;
         return out;
       });
     }
@@ -960,21 +1075,49 @@ export class ChartScoutClient {
         for (const crash of this.state.crashes) delete crash.trail;
       }
     }
+    const settings = this.settings;
+    let dirty = false;
+    let settingsChanged = false;
+    let promosChanged = false;
     if (isPlainObject(answer.settings)) {
       const values = answer.settings;
       const rev = typeof answer.settingsRev === 'number' ? answer.settingsRev : null;
-      const changed = stableStringify(values) !== stableStringify(this.settings.values);
-      if (changed || rev !== this.settings.rev) {
-        this.settings = { rev, values };
-        this.write(SETTINGS_KEY, JSON.stringify(this.settings));
+      settingsChanged = stableStringify(values) !== stableStringify(settings.values);
+      if (settingsChanged || rev !== settings.rev) {
+        settings.rev = rev;
+        settings.values = values;
+        dirty = true;
       }
-      if (changed) {
-        this.log('remote settings changed');
-        try {
-          this.settingsChanged();
-        } catch (e) {
-          this.log('a settings listener threw', e);
-        }
+    }
+    // Cross-promotion: replaced on every answer that has it (ChartScout sends all three together).
+    if (hasOwn(answer, 'promoRev') || hasOwn(answer, 'promos') || hasOwn(answer, 'links')) {
+      const promoRev = readPromoRev(answer.promoRev);
+      const promos = readPromos(answer.promos);
+      const links = readLinks(answer.links);
+      promosChanged = promoRev !== settings.promoRev;
+      const differs = stableStringify([promos, links]) !== stableStringify([settings.promos, settings.links]);
+      if (promosChanged || differs) {
+        settings.promoRev = promoRev;
+        settings.promos = promos;
+        settings.links = links;
+        dirty = true;
+      }
+    }
+    if (dirty) this.write(SETTINGS_KEY, JSON.stringify(settings));
+    if (settingsChanged) {
+      this.log('remote settings changed');
+      try {
+        this.settingsChanged();
+      } catch (e) {
+        this.log('a settings listener threw', e);
+      }
+    }
+    if (promosChanged) {
+      this.log(`promos changed (${settings.promos.length} for ${this.store})`);
+      try {
+        this.promosChanged();
+      } catch (e) {
+        this.log('a promos listener threw', e);
       }
     }
   }
