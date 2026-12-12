@@ -5,6 +5,14 @@ const DAY_MS = 86400000;
 /** The global object (React Native's `global`), read loosely: ErrorUtils, HermesInternal, fetch, timers. */
 export const globalScope: any = globalThis;
 
+/** React Native's development-build flag; Metro replaces it at build time. */
+declare const __DEV__: boolean | undefined;
+
+/** Whether this is a React Native development build (`__DEV__`), false where there is no such flag. */
+export function isDevBuild(): boolean {
+  return typeof __DEV__ !== 'undefined' && __DEV__ === true;
+}
+
 /** The UTC day of a time, `YYYY-MM-DD`. */
 export function dayOf(t: number): string {
   return new Date(t).toISOString().slice(0, 10);

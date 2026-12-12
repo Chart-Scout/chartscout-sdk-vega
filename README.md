@@ -63,6 +63,7 @@ Options:
 | `platform` | Default `"vega"`. |
 | `os` | The OS version, if you want it in ChartScout. |
 | `model` | The device model, if you want it in ChartScout. Never sent while the app is kids-safe. |
+| `dev` | `true` for a development build: ChartScout answers as usual (settings, kids-safe) but keeps none of its usage or crashes, so testing doesn't count as use. Default: React Native's `__DEV__`, so debug builds are dev and release builds are not. |
 | `baseUrl` | Default `https://chartscout.com` (for testing against another server). |
 | `debug` | `true` logs what the SDK does to the console. |
 | `fetch` | Another `fetch` (for tests). |
@@ -75,8 +76,8 @@ Every call is also a named export: `import { init, track } from 'chartscout-sdk-
 ChartScout.track('level_complete');
 ```
 
-Names are 1 to 40 of `A-Z a-z 0-9 _ . : -`. Each day keeps counts for up to 50 names; more
-than that are counted under `other`. Don't put personal data in event names.
+Names are 1 to 40 of `A-Z a-z 0-9 _ . : -`. Each day keeps counts for up to 50 names; names
+past that are counted under `other`. Don't put personal data in event names.
 
 ## Remote settings
 

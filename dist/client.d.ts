@@ -15,6 +15,8 @@ export declare class ChartScoutClient {
     private readonly debug;
     private readonly storage;
     private readonly fetchOption;
+    /** A development build: every request says `"dev": true`. */
+    private readonly dev;
     private readonly now;
     private readonly settingsChanged;
     private state;

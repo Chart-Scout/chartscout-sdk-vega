@@ -3,7 +3,7 @@
  * ChartScout describes (protocol version 1). index.ts wraps one of these in the public calls.
  */
 import { installHooks } from './hooks.js';
-import { clip, dayOf, daysBetween, describeError, globalScope, hasOwn, isDay, isoSeconds, isPlainObject, monthOf, nextDayStart, stableStringify, unref, utf8Length, weekOf, wholeNumber, } from './util.js';
+import { clip, dayOf, daysBetween, describeError, globalScope, hasOwn, isDay, isDevBuild, isoSeconds, isPlainObject, monthOf, nextDayStart, stableStringify, unref, utf8Length, weekOf, wholeNumber, } from './util.js';
 import { SDK_VERSION } from './version.js';
 export const STATE_KEY = '@chartscout/state';
 export const SETTINGS_KEY = '@chartscout/settings';
@@ -60,14 +60,17 @@ function flag(v) {
 function isEventName(name) {
     return typeof name === 'string' && EVENT_NAME.test(name) && name !== '__proto__';
 }
-/** Counts `n` of an event, keeping at most 50 names: past that they count under `other`. */
+/**
+ * Counts `n` of an event, keeping at most 50 names: past that they count under `other` (which
+ * ChartScout doesn't count against the 50).
+ */
 function addEvent(events, name, n) {
     if (hasOwn(events, name)) {
         events[name] += n;
         return;
     }
-    const names = Object.keys(events).length;
-    if (names < MAX_EVENT_NAMES - 1 || (names < MAX_EVENT_NAMES && hasOwn(events, 'other'))) {
+    const names = Object.keys(events).length - (hasOwn(events, 'other') ? 1 : 0);
+    if (names < MAX_EVENT_NAMES) {
         events[name] = n;
     }
     else {
@@ -293,6 +296,9 @@ export class ChartScoutClient {
         this.platform = PLATFORMS.indexOf(platform) >= 0 ? platform : 'other';
         this.os = cleanText(o.os, 32);
         this.model = cleanText(o.model, 64);
+        this.dev = typeof o.dev === 'boolean' ? o.dev : isDevBuild();
+        if (this.dev)
+            this.log('development build: ChartScout keeps none of its usage or crashes');
         const base = typeof o.baseUrl === 'string' && o.baseUrl.trim() ? o.baseUrl.trim() : DEFAULT_BASE_URL;
         this.url = base.replace(/\/+$/, '') + SEND_PATH;
         const storage = o.storage;
@@ -802,6 +808,9 @@ export class ChartScoutClient {
             app: { version: this.version },
             device,
         };
+        // ChartScout answers a development build as usual but keeps none of its usage or crashes.
+        if (this.dev)
+            request.dev = true;
         if (usage.length > 0) {
             request.usage = usage.map((e) => {
                 const out = {

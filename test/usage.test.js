@@ -202,8 +202,10 @@ test('events: counted per name, bad names ignored, past 50 names under "other"',
   const events = d.stored().usage[0].events;
   assert.equal(events.level_complete, 2);
   assert.equal(events['store:opened-1.0'], 1);
-  assert.equal(Object.keys(events).length, 50);
-  assert.equal(events.other, 13, '60 + 2 names tracked, 49 kept by name');
+  assert.equal(Object.keys(events).length, 51, '50 names, plus other');
+  assert.equal(events.e47, 1);
+  assert.equal(events.e48, undefined);
+  assert.equal(events.other, 12, '62 names tracked, 50 kept by name');
   assert.equal(Object.prototype.hasOwnProperty.call(events, '__proto__'), false);
   d.stop();
 });

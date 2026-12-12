@@ -18,6 +18,7 @@ import {
   globalScope,
   hasOwn,
   isDay,
+  isDevBuild,
   isoSeconds,
   isPlainObject,
   monthOf,
@@ -156,14 +157,17 @@ function isEventName(name: unknown): name is string {
   return typeof name === 'string' && EVENT_NAME.test(name) && name !== '__proto__';
 }
 
-/** Counts `n` of an event, keeping at most 50 names: past that they count under `other`. */
+/**
+ * Counts `n` of an event, keeping at most 50 names: past that they count under `other` (which
+ * ChartScout doesn't count against the 50).
+ */
 function addEvent(events: Record<string, number>, name: string, n: number): void {
   if (hasOwn(events, name)) {
     events[name] += n;
     return;
   }
-  const names = Object.keys(events).length;
-  if (names < MAX_EVENT_NAMES - 1 || (names < MAX_EVENT_NAMES && hasOwn(events, 'other'))) {
+  const names = Object.keys(events).length - (hasOwn(events, 'other') ? 1 : 0);
+  if (names < MAX_EVENT_NAMES) {
     events[name] = n;
   } else {
     events.other = (hasOwn(events, 'other') ? events.other : 0) + n;
@@ -340,6 +344,8 @@ export class ChartScoutClient {
   private readonly debug: boolean;
   private readonly storage: StorageAdapter;
   private readonly fetchOption: FetchLike | undefined;
+  /** A development build: every request says `"dev": true`. */
+  private readonly dev: boolean;
   private readonly now: () => number;
   private readonly settingsChanged: () => void;
 
@@ -400,6 +406,8 @@ export class ChartScoutClient {
     this.platform = PLATFORMS.indexOf(platform) >= 0 ? platform : 'other';
     this.os = cleanText(o.os, 32);
     this.model = cleanText(o.model, 64);
+    this.dev = typeof o.dev === 'boolean' ? o.dev : isDevBuild();
+    if (this.dev) this.log('development build: ChartScout keeps none of its usage or crashes');
 
     const base = typeof o.baseUrl === 'string' && o.baseUrl.trim() ? o.baseUrl.trim() : DEFAULT_BASE_URL;
     this.url = base.replace(/\/+$/, '') + SEND_PATH;
@@ -900,6 +908,8 @@ export class ChartScoutClient {
       app: { version: this.version },
       device,
     };
+    // ChartScout answers a development build as usual but keeps none of its usage or crashes.
+    if (this.dev) request.dev = true;
     if (usage.length > 0) {
       request.usage = usage.map((e) => {
         const out: Record<string, unknown> = {

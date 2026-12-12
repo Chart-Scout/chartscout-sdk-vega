@@ -196,6 +196,44 @@ test('a send that never answers gives up after 15 seconds', { timeout: 30000 }, 
   d.stop();
 });
 
+test('dev: true on every request of a development build', async () => {
+  const d = device({ answer: () => ok({ settings: { max_hints: 2 } }) });
+  await d.launch({ dev: true });
+  await d.stay(6 * MINUTE);
+  await d.background();
+  d.now += MINUTE;
+  await d.foreground();
+  d.client.reportError(new Error('x'));
+  await d.client.idle();
+  await d.flush();
+  assert.ok(d.fetch.calls.length >= 3);
+  for (const body of d.bodies) assert.equal(body.dev, true);
+  assert.equal(d.client.value('max_hints'), 2, 'answered as usual');
+  d.stop();
+});
+
+test("dev defaults to React Native's __DEV__, and the option wins over it", async () => {
+  const cases = [
+    { devGlobal: undefined, option: undefined, expected: undefined },
+    { devGlobal: true, option: undefined, expected: true },
+    { devGlobal: false, option: undefined, expected: undefined },
+    { devGlobal: true, option: false, expected: undefined },
+    { devGlobal: undefined, option: true, expected: true },
+  ];
+  try {
+    for (const { devGlobal, option, expected } of cases) {
+      if (devGlobal === undefined) delete globalThis.__DEV__;
+      else globalThis.__DEV__ = devGlobal;
+      const d = device();
+      await d.launch(option === undefined ? {} : { dev: option });
+      assert.equal(d.last.dev, expected, JSON.stringify({ devGlobal, option }));
+      d.stop();
+    }
+  } finally {
+    delete globalThis.__DEV__;
+  }
+});
+
 test('an invalid app ID: nothing is sent, the app goes on', async () => {
   const d = device();
   const warnings = await captureWarnings(async () => {

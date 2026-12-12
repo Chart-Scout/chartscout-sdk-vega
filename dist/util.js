@@ -2,6 +2,10 @@
 const DAY_MS = 86400000;
 /** The global object (React Native's `global`), read loosely: ErrorUtils, HermesInternal, fetch, timers. */
 export const globalScope = globalThis;
+/** Whether this is a React Native development build (`__DEV__`), false where there is no such flag. */
+export function isDevBuild() {
+    return typeof __DEV__ !== 'undefined' && __DEV__ === true;
+}
 /** The UTC day of a time, `YYYY-MM-DD`. */
 export function dayOf(t) {
     return new Date(t).toISOString().slice(0, 10);

@@ -68,6 +68,11 @@ export interface InitOptions {
   os?: string;
   /** The device model, if the app knows it. At most 64 characters. Never sent while the app is kids-safe. */
   model?: string;
+  /**
+   * A development build: ChartScout answers as usual (settings, kids-safe) but keeps none of its
+   * usage or crashes. Default: React Native's `__DEV__` where it exists, else false.
+   */
+  dev?: boolean;
   /** ChartScout's address. Default `https://chartscout.com`. */
   baseUrl?: string;
   /** Log what the SDK does to the console. */

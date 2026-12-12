@@ -1,6 +1,6 @@
 /* Hooks for unhandled errors (ErrorUtils) and unhandled promise rejections. */
 
-import { globalScope, unref } from './util.js';
+import { globalScope, isDevBuild, unref } from './util.js';
 
 /** How long the app's own handler may wait for a fatal crash to reach storage. */
 export const FATAL_SAVE_WAIT_MS = 1000;
@@ -87,7 +87,7 @@ export function installHooks(callbacks: HookCallbacks): () => void {
 
   const hermes = globalScope.HermesInternal;
   if (hermes && typeof hermes.enablePromiseRejectionTracker === 'function') {
-    if (globalScope.__DEV__ === true) {
+    if (isDevBuild()) {
       // React Native installs its own tracker in development (the yellow warnings); there is no
       // way to chain to it, so leave it alone. Release builds have none, so ours goes in.
       callbacks.log('development build: unhandled promise rejections are left to React Native');

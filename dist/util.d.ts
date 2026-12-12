@@ -1,5 +1,7 @@
 /** The global object (React Native's `global`), read loosely: ErrorUtils, HermesInternal, fetch, timers. */
 export declare const globalScope: any;
+/** Whether this is a React Native development build (`__DEV__`), false where there is no such flag. */
+export declare function isDevBuild(): boolean;
 /** The UTC day of a time, `YYYY-MM-DD`. */
 export declare function dayOf(t: number): string;
 /** The UTC month of a time, `YYYY-MM`. */
