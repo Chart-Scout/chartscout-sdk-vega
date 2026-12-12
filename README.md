@@ -29,7 +29,7 @@ No dependencies. Written in TypeScript; types are included.
 
 ## Start
 
-Get your app ID from ChartScout: the app's **Usage & crashes** page, **Set up** tab. It is not a
+Get your ChartScout ID from ChartScout: the app's **Usage & crashes** page, **Set up** tab. It is not a
 secret; it ships inside the app.
 
 Call `init` once, as early as possible (before the first screen). The SDK doesn't import any
@@ -67,7 +67,7 @@ Options:
 | `model` | The device model, if you want it in ChartScout. Never sent while the app is kids-safe. |
 | `store` | Where this build is sold, for its cross-promotion: `amazon` (the default), `appstore`, `googleplay`, `samsung`, `meta`, `steam` or `other`. |
 | `pixelRatio` | React Native's `PixelRatio`, for the default scale of promo images (else 2). |
-| `dev` | `true` for a development build: ChartScout answers as usual (settings, kids-safe) but keeps none of its usage or crashes, so testing doesn't count as use. Default: React Native's `__DEV__`, so debug builds are dev and release builds are not. |
+| `dev` | `true` for a development build: ChartScout answers as usual (settings, kids-safe) but keeps none of its usage or crashes, so testing doesn't count as use. A development build also keeps its own stored data, apart from the release build's. Default: React Native's `__DEV__`, so debug builds are dev and release builds are not. |
 | `baseUrl` | Default `https://chartscout.com` (for testing against another server). |
 | `debug` | `true` logs what the SDK does to the console. |
 | `fetch` | Another `fetch` (for tests). |

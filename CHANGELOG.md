@@ -4,6 +4,9 @@
 
 Cross-promotion, as added to ChartScout SDK protocol version 1 on 2026-12-12.
 
+- Development builds (`dev`) keep their own storage keys (`@chartscout/dev/state`, `@chartscout/dev/settings`),
+  so a test build on a device never uses up the real app's "new install" or "active today", nor leaves counts
+  for its next real run to send. Release builds keep the same keys.
 - `store` option (default `amazon`), sent on every request: ChartScout answers with that store's
   promos and links.
 - `getPromos`, `pickPromo`, `promoImageUrl`, `promoShown`, `promoTapped`, `getLink`,

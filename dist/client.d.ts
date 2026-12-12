@@ -1,6 +1,12 @@
 import type { InitOptions, Promo } from './types.js';
 export declare const STATE_KEY = "@chartscout/state";
 export declare const SETTINGS_KEY = "@chartscout/settings";
+/**
+ * Development builds keep their own keys, so a test run on a device never uses up the real app's
+ * "new install" or "active today", nor leaves counts for its next real run to send.
+ */
+export declare const DEV_STATE_KEY = "@chartscout/dev/state";
+export declare const DEV_SETTINGS_KEY = "@chartscout/dev/settings";
 /** One running SDK. The app uses the calls in index.ts, which hold one of these. */
 export declare class ChartScoutClient {
     /** Settles once stored state and settings are loaded (never rejects; doesn't wait for the network). */
@@ -20,6 +26,8 @@ export declare class ChartScoutClient {
     private readonly fetchOption;
     /** A development build: every request says `"dev": true`. */
     private readonly dev;
+    private readonly stateKey;
+    private readonly settingsKey;
     private readonly now;
     private readonly random;
     private readonly settingsChanged;
@@ -45,7 +53,7 @@ export declare class ChartScoutClient {
     private leftover;
     private lastSendAt;
     private maxItems;
-    /** 404: the app ID isn't known; try again on the next start. */
+    /** 404: the ChartScout ID isn't known; try again on the next start. */
     private disabled;
     private warned400;
     private warned404;

@@ -9,6 +9,12 @@ import { clip, dayOf, daysBetween, describeError, globalScope, hasOwn, isDay, is
 import { SDK_VERSION } from './version.js';
 export const STATE_KEY = '@chartscout/state';
 export const SETTINGS_KEY = '@chartscout/settings';
+/**
+ * Development builds keep their own keys, so a test run on a device never uses up the real app's
+ * "new install" or "active today", nor leaves counts for its next real run to send.
+ */
+export const DEV_STATE_KEY = '@chartscout/dev/state';
+export const DEV_SETTINGS_KEY = '@chartscout/dev/settings';
 const DEFAULT_BASE_URL = 'https://chartscout.com';
 const SEND_PATH = '/sdk/v1/send';
 const MINUTE = 60 * 1000;
@@ -299,7 +305,7 @@ export class ChartScoutClient {
         this.leftover = 0;
         this.lastSendAt = null;
         this.maxItems = Infinity;
-        /** 404: the app ID isn't known; try again on the next start. */
+        /** 404: the ChartScout ID isn't known; try again on the next start. */
         this.disabled = false;
         this.warned400 = false;
         this.warned404 = false;
@@ -316,7 +322,7 @@ export class ChartScoutClient {
         this.appId = typeof o.appId === 'string' ? o.appId.trim() : '';
         this.appIdOk = APP_ID.test(this.appId);
         if (!this.appIdOk) {
-            this.warn(`"${this.appId}" is not a ChartScout app ID (csa_ and 20 lowercase letters and digits, ` +
+            this.warn(`"${this.appId}" is not a ChartScout ID (csa_ and 20 lowercase letters and digits, ` +
                 'from the Usage & crashes page). Nothing will be sent.');
         }
         const version = cleanText(o.appVersion, 32);
@@ -337,6 +343,8 @@ export class ChartScoutClient {
         const ratio = o.pixelRatio;
         this.pixelRatio = ratio && typeof ratio.get === 'function' ? ratio : undefined;
         this.dev = typeof o.dev === 'boolean' ? o.dev : isDevBuild();
+        this.stateKey = this.dev ? DEV_STATE_KEY : STATE_KEY;
+        this.settingsKey = this.dev ? DEV_SETTINGS_KEY : SETTINGS_KEY;
         if (this.dev)
             this.log('development build: ChartScout keeps none of its usage or crashes');
         const base = typeof o.baseUrl === 'string' && o.baseUrl.trim() ? o.baseUrl.trim() : DEFAULT_BASE_URL;
@@ -529,7 +537,7 @@ export class ChartScoutClient {
     }
     // ---- start, foreground, background ---------------------------------------------------------
     async load() {
-        const [rawState, rawSettings] = await Promise.all([this.read(STATE_KEY), this.read(SETTINGS_KEY)]);
+        const [rawState, rawSettings] = await Promise.all([this.read(this.stateKey), this.read(this.settingsKey)]);
         this.state = readState(rawState);
         this.settings = readSettings(rawSettings);
     }
@@ -839,7 +847,7 @@ export class ChartScoutClient {
         if (status === 404) {
             if (!this.warned404) {
                 this.warned404 = true;
-                this.warn(`ChartScout doesn't know the app ID ${this.appId}. The data is kept and sent on the next start.`);
+                this.warn(`No app in ChartScout has the ChartScout ID ${this.appId}. The data is kept and sent on the next start.`);
             }
             this.disabled = true;
             this.state.usage = normalizeUsage(this.state.usage);
@@ -983,7 +991,7 @@ export class ChartScoutClient {
             }
         }
         if (dirty)
-            this.write(SETTINGS_KEY, JSON.stringify(settings));
+            this.write(this.settingsKey, JSON.stringify(settings));
         if (settingsChanged) {
             this.log('remote settings changed');
             try {
@@ -1057,7 +1065,7 @@ export class ChartScoutClient {
     save() {
         if (!this.loaded)
             return Promise.resolve();
-        return this.write(STATE_KEY, JSON.stringify(this.state));
+        return this.write(this.stateKey, JSON.stringify(this.state));
     }
     /** Writes in order, one after another. Settles when written; never rejects. */
     write(key, value) {

@@ -63,7 +63,7 @@ export interface Promo {
     images: PromoImages;
 }
 export interface InitOptions {
-    /** The app ID from ChartScout's Usage & crashes page (Set up tab): `csa_` and 20 letters and digits. */
+    /** The ChartScout ID from ChartScout's Usage & crashes page (Set up tab): `csa_` and 20 letters and digits. */
     appId: string;
     /** Where the SDK keeps its queue and settings (AsyncStorage or the same calls). */
     storage: StorageAdapter;

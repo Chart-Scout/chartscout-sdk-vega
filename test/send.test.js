@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { APP_ID, HOUR, MINUTE, captureWarnings, device, ok } from './helpers.js';
+import { DEV_SETTINGS_KEY, DEV_STATE_KEY, SETTINGS_KEY, STATE_KEY } from '../dist/client.js';
 
 test('the request: address, method, headers and body shape', async () => {
   const d = device();
@@ -98,7 +99,7 @@ test('404: logged once, data kept, no more sends until the next start', async ()
   });
   assert.equal(d.fetch.calls.length, 1);
   assert.equal(warnings.length, 1);
-  assert.match(warnings[0], /doesn't know the app ID/);
+  assert.match(warnings[0], /No app in ChartScout has the ChartScout ID/);
   assert.equal(d.stored().usage.length, 1);
   assert.equal(d.stored().crashes.length, 1);
 
@@ -212,6 +213,18 @@ test('dev: true on every request of a development build', async () => {
   d.stop();
 });
 
+test("a development build keeps its own storage keys, apart from the real app's", async () => {
+  const d = device({ answer: () => ok({ settings: { max_hints: 2 } }) });
+  await d.launch({ dev: true });
+  await d.client.idle();
+  await d.flush();
+  assert.ok(d.storage.data.get(DEV_STATE_KEY), 'dev state under its own key');
+  assert.ok(d.storage.data.get(DEV_SETTINGS_KEY), 'dev settings under their own key');
+  assert.equal(d.storage.data.get(STATE_KEY), undefined, 'the real state is untouched');
+  assert.equal(d.storage.data.get(SETTINGS_KEY), undefined, 'the real settings are untouched');
+  d.stop();
+});
+
 test("dev defaults to React Native's __DEV__, and the option wins over it", async () => {
   const cases = [
     { devGlobal: undefined, option: undefined, expected: undefined },
@@ -234,7 +247,7 @@ test("dev defaults to React Native's __DEV__, and the option wins over it", asyn
   }
 });
 
-test('an invalid app ID: nothing is sent, the app goes on', async () => {
+test('an invalid ChartScout ID: nothing is sent, the app goes on', async () => {
   const d = device();
   const warnings = await captureWarnings(async () => {
     await d.launch({ appId: 'csa_TOO_SHORT' });
@@ -242,6 +255,6 @@ test('an invalid app ID: nothing is sent, the app goes on', async () => {
     await d.flush();
   });
   assert.equal(d.fetch.calls.length, 0);
-  assert.match(warnings.join('\n'), /is not a ChartScout app ID/);
+  assert.match(warnings.join('\n'), /is not a ChartScout ID/);
   d.stop();
 });
