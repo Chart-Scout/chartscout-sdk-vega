@@ -5,7 +5,7 @@
   "license": "MIT",
   "author": "Eggroll Games, LLC",
   "homepage": "https://chartscout.com",
-  "repository": "github:michaeloder/chartscout-sdk-vega",
+  "repository": "github:Chart-Scout/chartscout-sdk-vega",
   "keywords": [
     "chartscout",
     "vega",

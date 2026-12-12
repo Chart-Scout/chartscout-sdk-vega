@@ -20,7 +20,7 @@ offline.
 From git for now:
 
 ```sh
-npm install github:michaeloder/chartscout-sdk-vega
+npm install github:Chart-Scout/chartscout-sdk-vega
 ```
 
 No dependencies. Written in TypeScript; types are included.
