@@ -15,6 +15,8 @@ export declare class ChartScoutClient {
     private readonly appIdOk;
     private readonly version;
     private readonly platform;
+    /** The kind of device: sent on every request, kids-safe or not. */
+    private readonly deviceType;
     private readonly os;
     private readonly model;
     /** Where this build is sold: sent on every request, for the store's cross-promotion. */
@@ -47,12 +49,16 @@ export declare class ChartScoutClient {
     private timer;
     private fatalThisRun;
     private recent;
+    /** The running session (the last of `state.sessions`); null until the app was in the foreground. */
+    private session;
     private sending;
     private sendAgain;
     private inflight;
     private leftover;
     private lastSendAt;
     private maxItems;
+    /** At most this many session events per request: lowered by a 413, like `maxItems`. */
+    private maxEvents;
     /** 404: the ChartScout ID isn't known; try again on the next start. */
     private disabled;
     private warned400;
@@ -91,11 +97,19 @@ export declare class ChartScoutClient {
     private read;
     private start;
     private onAppStateChange;
+    /** Returns whether a new session started. */
     private enterForeground;
+    /** Counts a session and starts its record, waiting to be sent. The one before is over. */
+    private startSession;
+    /** Forgets sessions that are over with nothing left to send, and the oldest past 20. */
+    private trimSessions;
     private leaveForeground;
     private startTick;
     private stopTick;
-    /** Adds the foreground time up to `t` to the day (or days) it fell on. */
+    /**
+     * Adds the foreground time up to `t` to the day (or days) it fell on, and to the session.
+     * Returns whether the device woke from a sleep long enough for a new session to start.
+     */
     private accrue;
     /** The waiting usage entry for the day of `t` and this app version, made if needed. */
     private entry;
@@ -109,9 +123,13 @@ export declare class ChartScoutClient {
     private send;
     private sendRounds;
     private sendOnce;
-    /** The oldest items that fit one request: at most 10 crashes, 31 usage entries and 64 KB. */
+    /**
+     * The oldest items that fit one request: at most 10 crashes, 31 usage entries, 20 sessions and
+     * 64 KB. Sessions get the room the others leave; a long one goes in parts.
+     */
     private pick;
     private body;
+    /** ChartScout has these (or refused them for good). */
     private removeSent;
     private applyAnswer;
     private post;

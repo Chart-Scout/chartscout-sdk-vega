@@ -1,7 +1,7 @@
 {
   "name": "chartscout-sdk-vega",
-  "version": "1.1.0",
-  "description": "ChartScout SDK for Vega OS (Fire TV) apps: usage counts, crash reports, remote settings and cross-promotion, with no identifiers.",
+  "version": "1.2.0",
+  "description": "ChartScout SDK for Vega OS (Fire TV) apps: usage counts, crash reports, remote settings and cross-promotion, with no device or user identifiers.",
   "license": "MIT",
   "author": "Eggroll Games, LLC",
   "homepage": "https://chartscout.com",

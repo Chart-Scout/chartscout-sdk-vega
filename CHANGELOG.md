@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.2.0 (2026-12-16)
+
+Session records and the type of device, as added to ChartScout SDK protocol version 1 on
+2026-12-16. Nothing to change in your app; data waiting from 1.1.0 is kept.
+
+- Each session is sent as a record of its own: a random ID, when it started, the app and OS
+  version, seconds in the foreground, how many events, and the first 500 events with the seconds
+  since it started. It goes in pieces, each with only the new events. The ID is made when the
+  session starts, from nothing about the device, and thrown away with the session. Sent for
+  kids-safe apps too. At most 20 sessions wait on the device (the oldest go).
+- The type of device (`tv` on Vega) is sent on every request, for kids-safe apps too; the model
+  still never is for those. New option `deviceType` for other platforms.
+- Coming back after 30 minutes or more away (or waking from a sleep that long with the app open)
+  now sends at once, like an app start.
+- Crashes carry the ID of the session they happened in, never for kids-safe apps.
+- A 413 answer to a request with many session events halves the events as well as the items.
+
 ## 1.1.0 (2026-12-12)
 
 Cross-promotion, as added to ChartScout SDK protocol version 1 on 2026-12-12.

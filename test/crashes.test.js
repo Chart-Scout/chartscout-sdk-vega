@@ -30,6 +30,7 @@ test('a run killed in the foreground is an exit crash on the next start', async 
   d.client.track('store_opened');
   await d.stay(3 * MINUTE); // the timer saves the trail and the last-seen time
   const lastSeen = d.now;
+  const session = d.sentSessions()[0].id;
 
   d.now += HOUR;
   await d.launch({ appVersion: '1.0.1' }); // no background before: killed
@@ -43,6 +44,7 @@ test('a run killed in the foreground is an exit crash on the next start', async 
     type: 'AppExit',
     message: 'The app ended while in the foreground.',
     stack: '',
+    session,
     trail: ['level_start', 'store_opened'],
   });
   assert.equal(d.last.app.version, '1.0.1');

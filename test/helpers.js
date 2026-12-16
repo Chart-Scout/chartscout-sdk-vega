@@ -151,6 +151,10 @@ export function device({ t = T0, answer, options = {} } = {}) {
     sentUsage() {
       return d.bodies.flatMap((b) => b.usage || []);
     },
+    /** Every piece of a session sent so far. */
+    sentSessions() {
+      return d.bodies.flatMap((b) => b.sessions || []);
+    },
     sentCrashes() {
       return d.bodies.flatMap((b) => b.crashes || []);
     },

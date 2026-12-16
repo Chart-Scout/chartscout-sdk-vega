@@ -1,13 +1,13 @@
 import type { InitOptions, Promo, PromosListener, SettingsListener } from './types.js';
 import { SDK_VERSION } from './version.js';
-export type { AppStateAdapter, AppStateSubscription, FetchInit, FetchLike, FetchResponse, InitOptions, PixelRatioAdapter, Platform, Promo, PromoImages, PromosListener, SettingsListener, StorageAdapter, Store, } from './types.js';
+export type { AppStateAdapter, AppStateSubscription, DeviceType, FetchInit, FetchLike, FetchResponse, InitOptions, PixelRatioAdapter, Platform, Promo, PromoImages, PromosListener, SettingsListener, StorageAdapter, Store, } from './types.js';
 export { SDK_VERSION };
 /**
  * Starts the SDK. Call it once, as early as possible. The promise settles when the stored
  * settings and promos are loaded (it doesn't wait for the network) and never rejects.
  */
 export declare function init(options: InitOptions): Promise<void>;
-/** Counts one of the app's events. Names: 1 to 40 of A-Z a-z 0-9 _ . : - */
+/** Counts one of the app's events, and lists it in the session with its time. Names: 1 to 40 of A-Z a-z 0-9 _ . : - */
 export declare function track(name: string): void;
 /** Sends a handled error (kind `error`). `error` is an Error or a message. */
 export declare function reportError(error: unknown, fatal?: boolean): void;

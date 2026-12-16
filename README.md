@@ -1,19 +1,22 @@
 # ChartScout SDK for Vega OS
 
 Usage counts, crash reports, remote settings and cross-promotion for Vega OS apps (Amazon Fire
-TV, React Native for Vega), with [ChartScout](https://chartscout.com). No identifiers of any
-kind, so it is kids-safe by default.
+TV, React Native for Vega), with [ChartScout](https://chartscout.com). Nothing it sends
+identifies the device or the person, so it is kids-safe by default.
 
 - **Usage**: daily, weekly and monthly active devices, new installs, days since install,
   sessions, time in the foreground, and counts of your own named events.
+- **Sessions**: a log of single sessions: when each started, how long it lasted, the app and OS
+  version, the type of device, and its events with their times.
 - **Crashes**: unhandled errors and promise rejections, errors you report yourself, and runs
   that ended in the foreground without closing (native crashes, the OS killing the app).
 - **Remote settings**: switches and values you change in ChartScout without a new build.
 - **Cross-promotion**: promos for your other apps, set up in ChartScout, with how often each was
   shown and tapped.
 
-It sends one request when the app starts (which also fetches the settings and promos), one when
-the app goes to the background if there is something new, and one when it crashes. Everything is
+It sends one request when a session starts (which also fetches the settings and promos), one when
+the app goes to the background if there is something new, and one when it crashes. A session
+starts when the app starts, or comes back after 30 minutes or more away. Everything is
 written to the device first and removed only after ChartScout has received it, so nothing is
 lost offline.
 
@@ -63,7 +66,8 @@ Options:
 | `appState` | Required. React Native's `AppState`. |
 | `appVersion` | Required. At most 32 characters. |
 | `platform` | Default `"vega"`. |
-| `os` | The OS version, if you want it in ChartScout. |
+| `deviceType` | The type of device: `tv` (the default on Vega), `phone`, `tablet`, `headset`, `computer` or `other`. Sent for every app, kids-safe ones too. Only needed if you use the SDK on another `platform`. |
+| `os` | The OS version. The SDK can't read it itself, so pass it to see it in ChartScout. |
 | `model` | The device model, if you want it in ChartScout. Never sent while the app is kids-safe. |
 | `store` | Where this build is sold, for its cross-promotion: `amazon` (the default), `appstore`, `googleplay`, `samsung`, `meta`, `steam` or `other`. |
 | `pixelRatio` | React Native's `PixelRatio`, for the default scale of promo images (else 2). |
@@ -81,7 +85,9 @@ ChartScout.track('level_complete');
 ```
 
 Names are 1 to 40 of `A-Z a-z 0-9 _ . : -`. Each day keeps counts for up to 50 names; names
-past that are counted under `other`. Don't put personal data in event names.
+past that are counted under `other`. Each event is also listed in its session, with the seconds
+since the session started: the first 500 of a session, later ones are only counted. Don't put
+personal data in event names.
 
 ## Remote settings
 
@@ -176,29 +182,40 @@ Limits worth knowing:
 - An install counts as new the first time it runs with the SDK, so after an update that adds the
   SDK, existing users count as new once.
 
-The same error (type and stack) within 10 seconds is counted once. At most 20 crashes and 31
-days of usage wait on the device; the oldest go first.
+The same error (type and stack) within 10 seconds is counted once. At most 20 crashes, 20
+sessions and 31 days of usage wait on the device; the oldest go first.
 
 ## What it collects
 
 Per device and day: whether it was active that day, week and month, whether it is a new install,
 days since install, sessions, seconds in the foreground, your event counts and how often each
-promo was shown and tapped. Per crash: the time, app version, error type, message, stack and,
-unless the app is kids-safe, the last 20 event names before it. With each request: the app
-version, the platform (`vega`), the store, and the OS version and device model if you pass them.
+promo was shown and tapped. Per session: a random ID, when it started, the app version, the OS
+version if you pass it, seconds in the foreground, how many events, and the events in order with
+the seconds since the session started. Per crash: the time, app version, error type, message,
+stack and, unless the app is kids-safe, the ID of the session it happened in and the last 20
+event names before it. With each request: the app version, the platform (`vega`), the type of
+device (`tv`), the store, and the OS version and device model if you pass them.
+
+A session's ID is 16 random characters, made when the session starts and replaced when the next
+one does. It only puts the pieces of one session together: it isn't made from anything about the
+device, and no two sessions share one. The SDK forgets it once the session is over and everything
+about it has been sent.
 
 It does **not** collect or send any device ID, advertising ID, install ID or user ID, and
-ChartScout doesn't keep IP addresses. Counts are kept on the device and only the counts are
-sent.
+ChartScout doesn't keep IP addresses.
 
 **Kids-safe apps send less.** Mark an app kids-safe on its page in ChartScout and the SDK sends no
-device model and no event trail, and ChartScout keeps no country for it. The SDK learns this
-from ChartScout's answers; until it has heard, it acts as kids-safe.
+device model, only the type of device, and no event trail or session ID with a crash, and
+ChartScout keeps no country for it. Usage counts and the session records above, with their
+random IDs, are sent for kids-safe apps too. The SDK learns this from ChartScout's answers; until
+it has heard, it acts as kids-safe.
 
 ## Amazon Appstore privacy
 
-The SDK collects no personal information and no identifiers, and asks the user for nothing. In
-your privacy policy, say that the app sends anonymous usage counts and crash reports to
+The SDK collects no personal information and nothing that identifies the device or the person,
+and asks the user for nothing. In your privacy policy, say that the app sends anonymous usage
+counts, session records (when a session started, how long it lasted, what was used in it, the
+type of device and the OS version, under a random ID that lasts one session) and crash reports to
 ChartScout. For apps for children, keep the app marked kids-safe in ChartScout, and don't put
 personal data in event names or error messages.
 

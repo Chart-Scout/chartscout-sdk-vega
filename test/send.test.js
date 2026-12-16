@@ -12,11 +12,11 @@ test('the request: address, method, headers and body shape', async () => {
   assert.equal(call.init.method, 'POST');
   assert.deepEqual(call.init.headers, { 'Content-Type': 'application/json' });
   const body = call.body;
-  assert.deepEqual(Object.keys(body), ['appId', 'sdk', 'app', 'device', 'store', 'usage']);
+  assert.deepEqual(Object.keys(body), ['appId', 'sdk', 'app', 'device', 'store', 'usage', 'sessions']);
   assert.equal(body.appId, APP_ID);
-  assert.equal(body.sdk, 'vega/1.1.0');
+  assert.equal(body.sdk, 'vega/1.2.0');
   assert.deepEqual(body.app, { version: '2.3.4' });
-  assert.deepEqual(body.device, { platform: 'vega', os: '1.1' }, 'no model until ChartScout says the app is not kids-safe');
+  assert.deepEqual(body.device, { platform: 'vega', type: 'tv', os: '1.1' }, 'no model until ChartScout says the app is not kids-safe');
   d.stop();
 });
 
@@ -120,14 +120,14 @@ test('413: the next request carries half as many items', async () => {
     d.client.reportError(new Error('e' + i));
   }
   await d.client.idle();
-  // 5 crashes and 1 usage entry are waiting.
-  const items = (body) => (body.crashes || []).length + (body.usage || []).length;
-  d.fetch.answer = (body) => (items(body) === 6 ? { status: 413, body: {} } : ok());
+  // 5 crashes, 1 usage entry and 1 session are waiting.
+  const items = (body) => (body.crashes || []).length + (body.usage || []).length + (body.sessions || []).length;
+  d.fetch.answer = (body) => (items(body) === 7 ? { status: 413, body: {} } : ok());
   d.now += MINUTE;
   const before = d.fetch.calls.length;
   await d.flush();
   const sizes = d.fetch.calls.slice(before).map((c) => items(c.body));
-  assert.deepEqual(sizes, [6, 3, 3]);
+  assert.deepEqual(sizes, [7, 3, 3, 1]);
   assert.equal(d.stored().crashes.length, 0);
   d.stop();
 });

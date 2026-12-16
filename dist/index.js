@@ -1,7 +1,7 @@
 /*
  * ChartScout SDK for Vega OS apps: usage counts, crash reports, remote settings and
- * cross-promotion, with no identifiers. Every call here catches its own errors: nothing the SDK
- * does can break the app.
+ * cross-promotion, with no device or user identifiers. Every call here catches its own errors:
+ * nothing the SDK does can break the app.
  */
 import { ChartScoutClient } from './client.js';
 import { DEFAULT_SCALE, imageUrlFor, isScale } from './promos.js';
@@ -55,7 +55,7 @@ export function init(options) {
         return Promise.resolve();
     }
 }
-/** Counts one of the app's events. Names: 1 to 40 of A-Z a-z 0-9 _ . : - */
+/** Counts one of the app's events, and lists it in the session with its time. Names: 1 to 40 of A-Z a-z 0-9 _ . : - */
 export function track(name) {
     try {
         if (client)

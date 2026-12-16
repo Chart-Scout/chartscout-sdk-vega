@@ -5,6 +5,7 @@
  */
 import { installHooks } from './hooks.js';
 import { DEFAULT_SCALE, addPromoCount, copyPromo, imageUrlFor, isPromoId, isScale, pickByWeight, readLinks, readPromoCounts, readPromoRev, readPromos, } from './promos.js';
+import { MAX_SESSIONS, addSessionEvent, addSessionSeconds, hasNews, isSessionId, newSession, pieceDone, readSession, sessionPiece, } from './sessions.js';
 import { clip, dayOf, daysBetween, describeError, globalScope, hasOwn, isDay, isDevBuild, isoSeconds, isPlainObject, monthOf, nextDayStart, stableStringify, unref, utf8Length, weekOf, wholeNumber, } from './util.js';
 import { SDK_VERSION } from './version.js';
 export const STATE_KEY = '@chartscout/state';
@@ -56,6 +57,15 @@ const STORE_BY_PLATFORM = {
     android: 'googleplay',
     quest: 'meta',
 };
+const DEVICE_TYPES = ['phone', 'tablet', 'headset', 'tv', 'computer', 'other'];
+/** The kind of device when the app doesn't say: by platform where that settles it, else `other`. */
+const DEVICE_TYPE_BY_PLATFORM = {
+    vega: 'tv',
+    quest: 'headset',
+    windows: 'computer',
+    mac: 'computer',
+    linux: 'computer',
+};
 function emptySettings() {
     return { rev: null, values: {}, promoRev: null, promos: [], links: {} };
 }
@@ -70,6 +80,7 @@ function emptyState() {
         mark: null,
         trail: [],
         usage: [],
+        sessions: [],
         crashes: [],
         failAt: null,
     };
@@ -197,6 +208,8 @@ function readCrash(v) {
         message: typeof message === 'string' ? message : '',
         stack: typeof stack === 'string' ? stack : '',
     };
+    if (isSessionId(v.session))
+        crash.session = v.session;
     if (Array.isArray(v.trail))
         crash.trail = v.trail.filter(isEventName).slice(-TRAIL_LENGTH);
     return crash;
@@ -231,6 +244,13 @@ function readState(raw) {
     if (Array.isArray(o.usage)) {
         // Entries of a send that never got its answer are merged back with later ones here.
         state.usage = normalizeUsage(o.usage.map(readUsage).filter((e) => e !== null));
+    }
+    // None in the state of SDKs before 1.2.0.
+    if (Array.isArray(o.sessions)) {
+        state.sessions = o.sessions
+            .map((v) => readSession(v, isEventName))
+            .filter((s) => s !== null)
+            .slice(-MAX_SESSIONS);
     }
     if (Array.isArray(o.crashes)) {
         state.crashes = o.crashes
@@ -299,12 +319,16 @@ export class ChartScoutClient {
         this.timer = null;
         this.fatalThisRun = false;
         this.recent = new Map();
+        /** The running session (the last of `state.sessions`); null until the app was in the foreground. */
+        this.session = null;
         this.sending = null;
         this.sendAgain = false;
         this.inflight = new Set();
         this.leftover = 0;
         this.lastSendAt = null;
         this.maxItems = Infinity;
+        /** At most this many session events per request: lowered by a 413, like `maxItems`. */
+        this.maxEvents = Infinity;
         /** 404: the ChartScout ID isn't known; try again on the next start. */
         this.disabled = false;
         this.warned400 = false;
@@ -333,6 +357,11 @@ export class ChartScoutClient {
         if (PLATFORMS.indexOf(platform) < 0)
             this.warn(`"${platform}" is not a known platform; sending "other".`);
         this.platform = PLATFORMS.indexOf(platform) >= 0 ? platform : 'other';
+        const defaultType = DEVICE_TYPE_BY_PLATFORM[this.platform] || 'other';
+        if (o.deviceType !== undefined && DEVICE_TYPES.indexOf(o.deviceType) < 0) {
+            this.log(`deviceType ${JSON.stringify(o.deviceType)} is not one ChartScout knows; sending "${defaultType}"`);
+        }
+        this.deviceType = DEVICE_TYPES.indexOf(o.deviceType) >= 0 ? o.deviceType : defaultType;
         this.os = cleanText(o.os, 32);
         this.model = cleanText(o.model, 64);
         const defaultStore = STORE_BY_PLATFORM[this.platform] || 'other';
@@ -410,6 +439,8 @@ export class ChartScoutClient {
             if (!entry.events)
                 entry.events = {};
             addEvent(entry.events, name, 1);
+            if (this.session)
+                addSessionEvent(this.session, name, t);
             if (this.state.kidsSafe === false) {
                 this.state.trail.push(name);
                 if (this.state.trail.length > TRAIL_LENGTH)
@@ -514,8 +545,10 @@ export class ChartScoutClient {
     tick() {
         if (!this.loaded || this.stopped || !this.foreground)
             return;
-        this.accrue(this.now());
+        const woke = this.accrue(this.now());
         this.save();
+        if (woke)
+            this.send();
     }
     /** @internal Unhooks everything and stops writing (a test's way to end a run). */
     stop() {
@@ -562,13 +595,19 @@ export class ChartScoutClient {
                 message: 'The app ended while in the foreground.',
                 stack: '',
             };
-            if (state.kidsSafe === false && state.trail.length > 0)
-                exit.trail = state.trail.slice();
+            if (state.kidsSafe === false) {
+                // The session that was running is the last one stored.
+                if (state.sessions.length > 0)
+                    exit.session = state.sessions[state.sessions.length - 1].id;
+                if (state.trail.length > 0)
+                    exit.trail = state.trail.slice();
+            }
             this.queueCrash(exit);
             this.log(`the last run (${state.mark.v}) ended in the foreground: exit queued`);
         }
         state.mark = null;
         state.trail = [];
+        this.trimSessions();
         if (!state.first)
             state.first = dayOf(startedAt);
         this.loaded = true;
@@ -578,7 +617,7 @@ export class ChartScoutClient {
         this.pending = [];
         for (const fn of pending)
             this.guard(fn);
-        this.log(`started: app ${this.version}, ${this.state.usage.length} days and ${this.state.crashes.length} crashes waiting`);
+        this.log(`started: app ${this.version}, ${state.usage.length} days, ${state.sessions.length} sessions and ${state.crashes.length} crashes waiting`);
         const saved = this.save();
         this.send();
         return saved;
@@ -590,8 +629,11 @@ export class ChartScoutClient {
                 if (isForegroundState(next)) {
                     if (this.foreground)
                         return;
-                    this.enterForeground(t);
+                    const fresh = this.enterForeground(t);
                     this.save();
+                    // A new session is sent when it begins, like an app start.
+                    if (fresh)
+                        this.send();
                 }
                 else {
                     this.leaveForeground(t);
@@ -602,26 +644,40 @@ export class ChartScoutClient {
             this.log('AppState change failed', e);
         }
     }
+    /** Returns whether a new session started. */
     enterForeground(t) {
         if (this.foreground)
-            return;
+            return false;
         const away = this.bgSince === null ? Infinity : t - this.bgSince;
         this.foreground = true;
         this.fgSince = t;
         this.lastAlive = t;
-        if (away >= SESSION_GAP_MS)
-            this.entry(t).sessions += 1;
+        const fresh = away >= SESSION_GAP_MS;
+        if (fresh)
+            this.startSession(t);
         if (this.watchesAppState) {
             this.state.mark = { v: this.version, t };
             if (this.fatalThisRun)
                 this.state.mark.fatal = true;
         }
         this.startTick();
+        return fresh;
+    }
+    /** Counts a session and starts its record, waiting to be sent. The one before is over. */
+    startSession(t) {
+        this.entry(t).sessions += 1;
+        this.session = newSession(t, this.version, this.os);
+        this.state.sessions.push(this.session);
+        this.trimSessions();
+    }
+    /** Forgets sessions that are over with nothing left to send, and the oldest past 20. */
+    trimSessions() {
+        this.state.sessions = this.state.sessions.filter((s) => s === this.session || hasNews(s)).slice(-MAX_SESSIONS);
     }
     leaveForeground(t) {
         if (!this.foreground)
             return;
-        this.accrue(t);
+        const woke = this.accrue(t);
         this.foreground = false;
         this.fgSince = null;
         this.bgSince = t;
@@ -629,8 +685,8 @@ export class ChartScoutClient {
         this.stopTick();
         this.save();
         const crashWaiting = this.state.crashes.some((c) => !this.inflight.has(c));
-        const waiting = crashWaiting || this.state.usage.some((e) => !this.inflight.has(e));
-        const due = crashWaiting || this.lastSendAt === null || t - this.lastSendAt >= BACKGROUND_SEND_GAP_MS;
+        const waiting = crashWaiting || this.state.usage.some((e) => !this.inflight.has(e)) || this.state.sessions.some(hasNews);
+        const due = crashWaiting || woke || this.lastSendAt === null || t - this.lastSendAt >= BACKGROUND_SEND_GAP_MS;
         if (waiting && due)
             this.send();
     }
@@ -651,10 +707,14 @@ export class ChartScoutClient {
         }
         this.timer = null;
     }
-    /** Adds the foreground time up to `t` to the day (or days) it fell on. */
+    /**
+     * Adds the foreground time up to `t` to the day (or days) it fell on, and to the session.
+     * Returns whether the device woke from a sleep long enough for a new session to start.
+     */
     accrue(t) {
         if (!this.foreground || this.fgSince === null)
-            return;
+            return false;
+        let woke = false;
         const from = this.fgSince;
         if (t >= from) {
             // Only the foreground timer can tell sleep apart; without one, count it all.
@@ -668,17 +728,21 @@ export class ChartScoutClient {
                 if (seconds > 0) {
                     const entry = this.entry(start);
                     entry.seconds = Math.min(MAX_SECONDS, entry.seconds + seconds);
+                    if (this.session)
+                        addSessionSeconds(this.session, seconds);
                 }
                 start = end;
             }
             // Waking after 30 minutes or more is like coming back from the background.
-            if (asleep && t - this.lastAlive >= SESSION_GAP_MS)
-                this.entry(t).sessions += 1;
+            woke = asleep && t - this.lastAlive >= SESSION_GAP_MS;
+            if (woke)
+                this.startSession(t);
         }
         this.fgSince = t;
         this.lastAlive = t;
         if (this.state.mark)
             this.state.mark.t = t;
+        return woke;
     }
     /** The waiting usage entry for the day of `t` and this app version, made if needed. */
     entry(t) {
@@ -760,10 +824,15 @@ export class ChartScoutClient {
             message: clip(info.message, 500),
             stack,
         };
-        if (this.state.kidsSafe === false && this.state.trail.length > 0)
-            crash.trail = this.state.trail.slice();
-        this.queueCrash(crash);
+        // Sleep before the crash may have started a new session: that is the one it happened in.
         this.accrue(this.now());
+        if (this.state.kidsSafe === false) {
+            if (this.session)
+                crash.session = this.session.id;
+            if (this.state.trail.length > 0)
+                crash.trail = this.state.trail.slice();
+        }
+        this.queueCrash(crash);
         this.log(`${kind}${fatal ? ' (fatal)' : ''}: ${type}: ${crash.message}`);
         const saved = this.save();
         saved.then(() => this.send());
@@ -798,13 +867,15 @@ export class ChartScoutClient {
         return run;
     }
     async sendRounds() {
+        // Once, not every round: each second that passed would be something new to send again.
+        this.accrue(this.now());
         for (let round = 0; round < MAX_SEND_ROUNDS; round++) {
             this.sendAgain = false;
             const outcome = await this.sendOnce();
             if (outcome === 'failed' || outcome === 'stop')
                 return;
             const crashWaiting = this.state.crashes.length > 0;
-            const asked = this.sendAgain && (crashWaiting || this.state.usage.length > 0);
+            const asked = this.sendAgain && (crashWaiting || this.state.usage.length > 0 || this.state.sessions.some(hasNews));
             if (outcome !== 'smaller' && this.leftover === 0 && !crashWaiting && !asked)
                 return;
             if (!this.canSend(this.now()))
@@ -813,7 +884,6 @@ export class ChartScoutClient {
     }
     async sendOnce() {
         const t = this.now();
-        this.accrue(t);
         const batch = this.pick();
         const items = batch.crashes.concat(batch.usage);
         for (const item of items)
@@ -821,14 +891,14 @@ export class ChartScoutClient {
         this.lastSendAt = t;
         // Everything is in storage before it goes out.
         await this.save();
-        this.log(`sending ${batch.usage.length} usage entries and ${batch.crashes.length} crashes`);
+        this.log(`sending ${batch.usage.length} usage entries, ${batch.sessions.length} sessions and ${batch.crashes.length} crashes`);
         const answer = await this.post(batch.body);
         this.inflight.clear();
         const status = answer ? answer.status : 0;
         const parsed = answer ? parseJson(answer.text) : null;
         this.log(`answer: ${status || 'no network'}`);
         if (status === 200 && parsed && parsed.ok === true) {
-            this.removeSent(items);
+            this.removeSent(items, batch.sessions);
             this.state.failAt = null;
             this.applyAnswer(parsed);
             await this.save();
@@ -840,7 +910,7 @@ export class ChartScoutClient {
                 const why = parsed && typeof parsed.error === 'string' ? parsed.error : 'no reason given';
                 this.warn(`ChartScout refused the data (400: ${why}). It was dropped.`);
             }
-            this.removeSent(items);
+            this.removeSent(items, batch.sessions);
             await this.save();
             return 'dropped';
         }
@@ -854,14 +924,19 @@ export class ChartScoutClient {
             await this.save();
             return 'stop';
         }
-        if (status === 413 && items.length > 0) {
-            if (items.length === 1) {
+        const count = items.length + batch.sessions.length;
+        if (status === 413 && count > 0) {
+            const events = batch.sessions.reduce((n, piece) => n + piece.count, 0);
+            if (count === 1 && events <= 1) {
                 // Halving can't go below one item: drop it, or it would block everything after it.
                 this.warn('ChartScout found one item too large (413). It was dropped.');
-                this.removeSent(items);
+                this.removeSent(items, batch.sessions);
             }
             else {
-                this.maxItems = Math.max(1, Math.floor(items.length / 2));
+                if (count > 1)
+                    this.maxItems = Math.floor(count / 2);
+                if (events > 1)
+                    this.maxEvents = Math.floor(events / 2);
                 this.state.usage = normalizeUsage(this.state.usage);
             }
             await this.save();
@@ -873,25 +948,51 @@ export class ChartScoutClient {
         await this.save();
         return 'failed';
     }
-    /** The oldest items that fit one request: at most 10 crashes, 31 usage entries and 64 KB. */
+    /**
+     * The oldest items that fit one request: at most 10 crashes, 31 usage entries, 20 sessions and
+     * 64 KB. Sessions get the room the others leave; a long one goes in parts.
+     */
     pick() {
         const limit = this.maxItems;
         let crashes = this.state.crashes.slice(0, Math.min(MAX_CRASHES_PER_REQUEST, limit));
         let usage = this.state.usage.slice(0, Math.max(0, Math.min(MAX_USAGE_PER_REQUEST, limit - crashes.length)));
-        let body = this.body(usage, crashes);
+        let body = this.body(usage, crashes, []);
         while (utf8Length(body) > MAX_REQUEST_BYTES && usage.length + crashes.length > 1) {
             if (usage.length > 0)
                 usage = usage.slice(0, -1);
             else
                 crashes = crashes.slice(0, -1);
-            body = this.body(usage, crashes);
+            body = this.body(usage, crashes, []);
         }
         this.leftover = this.state.usage.length - usage.length + (this.state.crashes.length - crashes.length);
-        return { usage, crashes, body };
+        const waiting = this.state.sessions.filter(hasNews);
+        const sessions = [];
+        let items = usage.length + crashes.length;
+        let events = this.maxEvents;
+        let room = MAX_REQUEST_BYTES - utf8Length(body) - ',"sessions":[]'.length;
+        for (const session of waiting) {
+            if (items >= limit)
+                break;
+            const next = sessionPiece(session, events, room, isoSeconds);
+            if (!next)
+                break;
+            sessions.push(next.piece);
+            items += 1;
+            events -= next.piece.count;
+            room -= next.bytes + 1;
+            if (next.piece.count < session.events.length) {
+                this.leftover += 1;
+                break;
+            }
+        }
+        this.leftover += waiting.length - sessions.length;
+        if (sessions.length > 0)
+            body = this.body(usage, crashes, sessions);
+        return { usage, crashes, sessions, body };
     }
-    body(usage, crashes) {
+    body(usage, crashes, sessions) {
         const kidsSafe = this.state.kidsSafe !== false;
-        const device = { platform: this.platform };
+        const device = { platform: this.platform, type: this.deviceType };
         if (this.os)
             device.os = this.os;
         if (this.model && !kidsSafe)
@@ -928,6 +1029,8 @@ export class ChartScoutClient {
                 return out;
             });
         }
+        if (sessions.length > 0)
+            request.sessions = sessions.map((piece) => piece.json);
         if (crashes.length > 0) {
             request.crashes = crashes.map((c) => {
                 const out = {
@@ -939,6 +1042,8 @@ export class ChartScoutClient {
                     message: c.message,
                     stack: c.stack,
                 };
+                if (!kidsSafe && c.session)
+                    out.session = c.session;
                 if (!kidsSafe && c.trail && c.trail.length > 0)
                     out.trail = c.trail;
                 return out;
@@ -946,10 +1051,13 @@ export class ChartScoutClient {
         }
         return JSON.stringify(request);
     }
-    removeSent(items) {
+    /** ChartScout has these (or refused them for good). */
+    removeSent(items, pieces) {
         const sent = new Set(items);
         this.state.usage = this.state.usage.filter((e) => !sent.has(e));
         this.state.crashes = this.state.crashes.filter((c) => !sent.has(c));
+        pieces.forEach(pieceDone);
+        this.trimSessions();
     }
     applyAnswer(answer) {
         if (typeof answer.kidsSafe === 'boolean') {
@@ -958,8 +1066,10 @@ export class ChartScoutClient {
             this.state.kidsSafe = answer.kidsSafe;
             if (answer.kidsSafe) {
                 this.state.trail = [];
-                for (const crash of this.state.crashes)
+                for (const crash of this.state.crashes) {
                     delete crash.trail;
+                    delete crash.session;
+                }
             }
         }
         const settings = this.settings;

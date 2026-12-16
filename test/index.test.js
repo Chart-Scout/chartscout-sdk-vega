@@ -107,7 +107,7 @@ test('cross-promotion: store, promos, links, listeners and counts through the pu
   await api.flush();
   const last = () => sdkFetch.calls[sdkFetch.calls.length - 1].body;
   assert.equal(last().store, 'amazon');
-  assert.equal(last().sdk, 'vega/1.1.0');
+  assert.equal(last().sdk, 'vega/1.2.0');
   assert.equal(changes, 1);
   assert.deepEqual(api.getPromos(), [promo]);
   assert.deepEqual(api.pickPromo(), promo);

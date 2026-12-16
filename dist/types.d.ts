@@ -34,6 +34,8 @@ export interface FetchResponse {
 export type FetchLike = (url: string, init: FetchInit) => Promise<FetchResponse>;
 /** The device platforms ChartScout knows. Vega OS apps send `"vega"`. */
 export type Platform = 'ios' | 'android' | 'quest' | 'vega' | 'windows' | 'mac' | 'linux' | 'webgl' | 'other';
+/** The kind of device. Vega OS runs on Fire TV: `"tv"`. */
+export type DeviceType = 'phone' | 'tablet' | 'headset' | 'tv' | 'computer' | 'other';
 /**
  * Where a build is sold, for its cross-promotion. Vega OS apps are on the Amazon Appstore:
  * `"amazon"`.
@@ -73,6 +75,11 @@ export interface InitOptions {
     appVersion: string;
     /** The device platform. Default `"vega"`. */
     platform?: Platform;
+    /**
+     * The kind of device, sent for every app, kids-safe ones too. Default `"tv"` on platform `vega`
+     * (`"headset"` on `quest`, `"computer"` on `windows`, `mac` and `linux`, else `"other"`).
+     */
+    deviceType?: DeviceType;
     /** The OS version, if the app knows it. At most 32 characters. */
     os?: string;
     /** The device model, if the app knows it. At most 64 characters. Never sent while the app is kids-safe. */
